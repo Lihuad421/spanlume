@@ -1,0 +1,25 @@
+name: Publish verified spanlume source series
+on: workflow_dispatch
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'Lihuad421/spanlume' && github.ref == 'refs/heads/main' && github.actor == 'Lihuad421'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the original patch and resulting index before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'dbd95bafb82eb0665f78577c75aaede3e27004325af6a83730c3f76ba656ddbd  initial.patch' | sha256sum --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git am --whitespace=nowarn initial.patch
+          git rm -- initial.patch
+          index=$(git ls-files --stage -- . ':(exclude).github/workflows/verify.yml' | sha256sum | cut -d ' ' -f 1)
+          test "$index" = 'b3ef59d70919a9f653472f2814acc43f8b9b8c77d34b522936d95d107c357825'
+          git commit -m 'Retire the transport patch after verifying every project file'
+          git push origin HEAD:refs/heads/main
