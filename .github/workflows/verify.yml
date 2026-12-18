@@ -1,25 +1,69 @@
-name: Publish verified spanlume source series
-on: workflow_dispatch
-permissions: {}
+name: Collector, replay and desktop
+on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
-  publish:
-    if: github.repository == 'Lihuad421/spanlume' && github.ref == 'refs/heads/main' && github.actor == 'Lihuad421'
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
-    permissions:
-      contents: write
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.12'
+            node: 22
+          - os: ubuntu-latest
+            python: '3.13'
+            node: 24
+          - os: windows-latest
+            python: '3.12'
+            node: 24
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check the original patch and resulting index before publishing
-        shell: bash
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: python -m pip install -r requirements.lock
+      - run: npm ci
+      - run: npm run verify
+      - run: python -m ruff check spanlume tests scripts
+      - run: python -m ruff format --check spanlume tests scripts
+      - name: Build wheel with the UI
+        if: runner.os == 'Linux' && matrix.node == 24
         run: |
-          set -euo pipefail
-          echo 'dbd95bafb82eb0665f78577c75aaede3e27004325af6a83730c3f76ba656ddbd  initial.patch' | sha256sum --check
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git am --whitespace=nowarn initial.patch
-          git rm -- initial.patch
-          index=$(git ls-files --stage -- . ':(exclude).github/workflows/verify.yml' | sha256sum | cut -d ' ' -f 1)
-          test "$index" = 'b3ef59d70919a9f653472f2814acc43f8b9b8c77d34b522936d95d107c357825'
-          git commit -m 'Retire the transport patch after verifying every project file'
-          git push origin HEAD:refs/heads/main
+          python -m pip wheel --no-deps . -w dist
+          python -m pip install --no-deps dist/*.whl
+          python scripts/check_bundle.py "$(command -v spanlume)" --wheel
+          cd "$RUNNER_TEMP"
+          python -c 'from spanlume.api import STATIC; assert (STATIC / "app.js").is_file()'
+          spanlume --example | python -c 'import json,sys; assert json.load(sys.stdin)["resourceSpans"]'
+      - if: runner.os == 'Linux' && matrix.node == 24
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spanlume-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+      - name: Freeze and launch an isolated desktop build
+        if: runner.os == 'Windows'
+        run: |
+          python scripts/bundle.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/check_bundle.py dist/Spanlume-Windows-x64.exe
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spanlume-windows-x64
+          path: |
+            dist/Spanlume-Windows-x64.exe
+            LICENSE
+            README.md
+          if-no-files-found: error
