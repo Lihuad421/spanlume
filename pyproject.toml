@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spanlume"
+version = "0.1.0"
+description = "A local OTLP trace lab with overlap-aware latency replay"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "fastapi==0.168.2",
+    "uvicorn==0.58.0",
+    "pydantic==2.14.4",
+    "opentelemetry-proto==1.46.2",
+    "googleapis-common-protos==1.76.0",
+]
+
+[project.optional-dependencies]
+test = [
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+    "hypothesis==6.177.1",
+    "ruff==0.17.8",
+]
+bundle = ["pyinstaller==6.22.3"]
+
+[project.scripts]
+spanlume = "spanlume.__main__:main"
+
+[tool.setuptools]
+packages = ["spanlume"]
+
+[tool.setuptools.package-data]
+spanlume = ["static/*.html", "static/*.js", "static/*.css", "static/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 103
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","B","I","UP","C4","SIM","RUF"]
+ignore = ["RUF001","RUF002","RUF003","B008"]
